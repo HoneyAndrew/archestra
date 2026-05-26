@@ -37,10 +37,12 @@ function FileStatusBadge({
   processingStatus,
   embeddingStatus,
   processingError,
+  embeddingError,
 }: {
   processingStatus?: string;
   embeddingStatus: string;
   processingError?: string | null;
+  embeddingError?: string | null;
 }) {
   if (processingStatus && processingStatus !== "completed") {
     const variants = {
@@ -95,18 +97,33 @@ function FileStatusBadge({
     failed: "Failed",
   };
 
-  return (
+  const badge = (
     <Badge
       variant={
         variants[embeddingStatus as keyof typeof variants] ?? "secondary"
       }
-      className="capitalize text-xs"
+      className={`capitalize text-xs ${
+        embeddingStatus === "failed" ? "cursor-help" : ""
+      }`}
     >
       {embeddingStatus === "processing" && (
         <Loader2 className="h-3 w-3 mr-1 animate-spin" />
       )}
       {labels[embeddingStatus as keyof typeof labels] ?? embeddingStatus}
     </Badge>
+  );
+
+  if (embeddingStatus !== "failed") {
+    return badge;
+  }
+
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{badge}</TooltipTrigger>
+      <TooltipContent>
+        {getEmbeddingErrorMessage(embeddingError)}
+      </TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -125,8 +142,26 @@ function FileStatusCell({
       processingStatus={current.processingStatus}
       embeddingStatus={current.embeddingStatus}
       processingError={current.processingError}
+      embeddingError={current.embeddingError}
     />
   );
+}
+
+function getEmbeddingErrorMessage(error?: string | null): string {
+  const messages: Record<string, string> = {
+    rate_limit: "Embedding provider rate limit exceeded. Try again later.",
+    api_key_error:
+      "Embedding provider rejected the API key or credentials. Check the embedding provider settings.",
+    model_not_found:
+      "Embedding model was not found. Check the configured embedding model.",
+    api_server_error:
+      "Embedding provider returned a server error. Try again later.",
+    dimensions_mismatch:
+      "Embedding dimensions mismatch. Check the configured embedding model dimensions.",
+    unknown: "Embedding failed. Check the embedding provider configuration.",
+  };
+
+  return error ? (messages[error] ?? error) : messages.unknown;
 }
 
 function DeleteFileButton({

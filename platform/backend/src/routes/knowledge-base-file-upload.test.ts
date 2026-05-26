@@ -2,7 +2,11 @@ import { eq } from "drizzle-orm";
 import JSZip from "jszip";
 import db, { schema } from "@/database";
 import * as fileProcessor from "@/knowledge-base/connectors/file-upload/file-processor";
-import { KbUploadedFileModel, KnowledgeBaseConnectorModel } from "@/models";
+import {
+  KbDocumentModel,
+  KbUploadedFileModel,
+  KnowledgeBaseConnectorModel,
+} from "@/models";
 import type { FastifyInstanceWithZod } from "@/server";
 import { createFastifyInstance } from "@/server";
 import { afterEach, beforeEach, describe, expect, test, vi } from "@/test";
@@ -465,7 +469,47 @@ describe("connector file upload routes", () => {
         mimeType: "text/plain",
       });
       expect(file).toHaveProperty("embeddingStatus");
+      expect(file).toHaveProperty("embeddingError", null);
       expect(file).toHaveProperty("createdAt");
+    });
+
+    test("returns embedding error for failed file indexing", async () => {
+      const { payload } = buildJsonBody([
+        {
+          name: "embedding-failed.txt",
+          content: Buffer.from("Embedding failure content"),
+          mimeType: "text/plain",
+        },
+      ]);
+
+      const uploadResponse = await app.inject({
+        method: "POST",
+        url: `/api/connectors/${fileUploadConnector.id}/files`,
+        payload,
+      });
+
+      const fileId = uploadResponse.json().results[0].fileId;
+      await KbDocumentModel.create({
+        connectorId: fileUploadConnector.id,
+        organizationId,
+        sourceId: fileId,
+        title: "embedding-failed.txt",
+        content: "Embedding failure content",
+        contentHash: "embedding-failed-hash",
+        embeddingStatus: "failed",
+        embeddingError: "dimensions_mismatch",
+      });
+
+      const response = await app.inject({
+        method: "GET",
+        url: `/api/connectors/${fileUploadConnector.id}/files/${fileId}`,
+      });
+
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toMatchObject({
+        embeddingStatus: "failed",
+        embeddingError: "dimensions_mismatch",
+      });
     });
 
     test("returns 404 when the file does not exist", async () => {
@@ -519,6 +563,7 @@ describe("connector file upload routes", () => {
       expect(listBody.data[0]).toHaveProperty("id");
       expect(listBody.data[0]).toHaveProperty("contentHash");
       expect(listBody.data[0]).toHaveProperty("embeddingStatus");
+      expect(listBody.data[0]).toHaveProperty("embeddingError", null);
     });
   });
 
